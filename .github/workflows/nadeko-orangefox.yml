@@ -2,6 +2,11 @@ name: OrangeFox - Nadeko (blossom)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - nadeko-12.1
+    paths:
+      - '.github/workflows/nadeko-orangefox.yml'
 
 permissions:
   contents: read
@@ -53,7 +58,7 @@ jobs:
       - name: Ensure OrangeFox theme source is present
         shell: bash
         run: |
-          set -Ee -o pipefail
+          set -Eeuo pipefail
           THEME_ROOT="$FOX_SOURCE/bootable/recovery/gui/theme"
           if [[ ! -f "$THEME_ROOT/portrait_hdpi/ui.xml" ]]; then
             rm -rf "$THEME_ROOT"
@@ -65,7 +70,7 @@ jobs:
       - name: Install blossom device tree
         shell: bash
         run: |
-          set -Ee -o pipefail
+          set -Eeuo pipefail
           mkdir -p "$FOX_SOURCE/device/xiaomi/blossom"
           rsync -a --delete --exclude='.git/' "$GITHUB_WORKSPACE/device-tree/" "$FOX_SOURCE/device/xiaomi/blossom/"
           git -C "$GITHUB_WORKSPACE/device-tree" rev-parse HEAD | tee "$RUNNER_TEMP/device-tree-commit.txt"
@@ -78,7 +83,24 @@ jobs:
         run: |
           set -Ee -o pipefail
           cd "$FOX_SOURCE"
+
+          # Sourced Android/vendor setup scripts may return non-zero from optional
+          # setup commands. Avoid aborting before verifying the required build functions.
+          set +e
           source build/envsetup.sh
+          ENVSETUP_STATUS=$?
+          set -e
+          echo "[envsetup] exit status: $ENVSETUP_STATUS"
+
+          if ! declare -F lunch >/dev/null; then
+            echo "::error::build/envsetup.sh did not define lunch"
+            exit 1
+          fi
+          if ! declare -F mka >/dev/null; then
+            echo "::error::build/envsetup.sh did not define mka"
+            exit 1
+          fi
+
           # vendorsetup.sh has a legacy maintainer value; override it for this build.
           export OF_MAINTAINER="fiyuu | フィユウ"
           export FOX_BUILD_TYPE="Unofficial-CI"
