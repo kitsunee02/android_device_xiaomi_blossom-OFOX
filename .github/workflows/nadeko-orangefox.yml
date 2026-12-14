@@ -44,7 +44,7 @@ jobs:
       - name: Sync OrangeFox fox_12.1 sources
         shell: bash
         run: |
-          set -Eeuo pipefail
+          set -Ee -o pipefail
           mkdir -p "$RUNNER_TEMP/orangefox-sync"
           git clone --depth=1 https://gitlab.com/OrangeFox/sync.git "$RUNNER_TEMP/orangefox-sync"
           cd "$RUNNER_TEMP/orangefox-sync"
