@@ -76,7 +76,7 @@ jobs:
       - name: Build recovery image
         shell: bash
         run: |
-          set -Eeuo pipefail
+          set -Ee -o pipefail
           cd "$FOX_SOURCE"
           source build/envsetup.sh
           # vendorsetup.sh has a legacy maintainer value; override it for this build.
