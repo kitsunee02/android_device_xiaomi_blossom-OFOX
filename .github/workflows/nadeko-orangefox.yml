@@ -53,7 +53,7 @@ jobs:
       - name: Ensure OrangeFox theme source is present
         shell: bash
         run: |
-          set -Eeuo pipefail
+          set -Ee -o pipefail
           THEME_ROOT="$FOX_SOURCE/bootable/recovery/gui/theme"
           if [[ ! -f "$THEME_ROOT/portrait_hdpi/ui.xml" ]]; then
             rm -rf "$THEME_ROOT"
@@ -65,7 +65,7 @@ jobs:
       - name: Install blossom device tree
         shell: bash
         run: |
-          set -Eeuo pipefail
+          set -Ee -o pipefail
           mkdir -p "$FOX_SOURCE/device/xiaomi/blossom"
           rsync -a --delete --exclude='.git/' "$GITHUB_WORKSPACE/device-tree/" "$FOX_SOURCE/device/xiaomi/blossom/"
           git -C "$GITHUB_WORKSPACE/device-tree" rev-parse HEAD | tee "$RUNNER_TEMP/device-tree-commit.txt"
