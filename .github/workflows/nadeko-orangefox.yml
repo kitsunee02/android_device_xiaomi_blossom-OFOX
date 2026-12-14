@@ -1,0 +1,127 @@
+name: OrangeFox - Nadeko (blossom)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build OrangeFox for blossom
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env:
+      ROM_ROOT: /home/runner/rom
+      FOX_SOURCE: /home/runner/rom/fox_12.1
+      FOX_BUILD_DEVICE: blossom
+      ALLOW_MISSING_DEPENDENCIES: "true"
+      LC_ALL: C
+      FOX_USE_TWRP_RECOVERY_IMAGE_BUILDER: "1"
+      OF_FORCE_PREBUILT_KERNEL: "1"
+
+    steps:
+      - name: Checkout device tree and CI scripts
+        uses: actions/checkout@v7
+        with:
+          path: device-tree
+
+      - name: Free runner space
+        run: bash device-tree/ci/free-space.sh
+
+      - name: Create compressed 115 GiB workspace
+        run: bash device-tree/ci/disk-setup.sh "$ROM_ROOT"
+
+      - name: Install Android build dependencies and Repo
+        run: bash device-tree/ci/setup-runner.sh
+
+      - name: Configure JDK 11
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "11"
+
+      - name: Sync OrangeFox fox_12.1 sources
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/orangefox-sync"
+          git clone --depth=1 https://gitlab.com/OrangeFox/sync.git "$RUNNER_TEMP/orangefox-sync"
+          cd "$RUNNER_TEMP/orangefox-sync"
+          ./orangefox_sync.sh --branch 12.1 --path "$FOX_SOURCE" 2>&1 | tee "$RUNNER_TEMP/orangefox-sync.log"
+
+      - name: Ensure OrangeFox theme source is present
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          THEME_ROOT="$FOX_SOURCE/bootable/recovery/gui/theme"
+          if [[ ! -f "$THEME_ROOT/portrait_hdpi/ui.xml" ]]; then
+            rm -rf "$THEME_ROOT"
+            git clone --depth=1 https://gitlab.com/OrangeFox/misc/theme.git "$THEME_ROOT"
+          fi
+          test -f "$THEME_ROOT/portrait_hdpi/ui.xml"
+          test -f "$THEME_ROOT/portrait_hdpi/splash.xml"
+
+      - name: Install blossom device tree
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$FOX_SOURCE/device/xiaomi/blossom"
+          rsync -a --delete --exclude='.git/' "$GITHUB_WORKSPACE/device-tree/" "$FOX_SOURCE/device/xiaomi/blossom/"
+          git -C "$GITHUB_WORKSPACE/device-tree" rev-parse HEAD | tee "$RUNNER_TEMP/device-tree-commit.txt"
+
+      - name: Apply Nadeko anime theme
+        run: bash "$FOX_SOURCE/device/xiaomi/blossom/ci/apply-nadeko-theme.sh" "$FOX_SOURCE" "$FOX_SOURCE/device/xiaomi/blossom"
+
+      - name: Build recovery image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd "$FOX_SOURCE"
+          source build/envsetup.sh
+          # vendorsetup.sh has a legacy maintainer value; override it for this build.
+          export OF_MAINTAINER="fiyuu | フィユウ"
+          export FOX_BUILD_TYPE="Unofficial-CI"
+          lunch twrp_blossom-eng
+          mka adbd recoveryimage 2>&1 | tee "$RUNNER_TEMP/orangefox-build.log"
+
+      - name: Collect recovery image and build metadata
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          OUT="$FOX_SOURCE/out/target/product/blossom"
+          RELEASE="$ROM_ROOT/release"
+          mkdir -p "$RELEASE"
+          if [[ -f "$OUT/recovery.img" ]]; then
+            cp -f "$OUT/recovery.img" "$RELEASE/OrangeFox-Nadeko-blossom-recovery.img"
+          fi
+          if [[ -d "$OUT" ]]; then
+            find "$OUT" -maxdepth 1 -type f -name 'OrangeFox*.zip' -exec cp -f {} "$RELEASE/" \;
+            find "$OUT" -maxdepth 1 -type f -name 'OrangeFox*.img' -exec cp -f {} "$RELEASE/" \;
+          fi
+          {
+            echo "Device: blossom"
+            echo "Manifest: fox_12.1"
+            echo "Build target: twrp_blossom-eng / recoveryimage"
+            echo "Maintainer: fiyuu | フィユウ"
+            echo "Device tree commit: $(cat "$RUNNER_TEMP/device-tree-commit.txt" 2>/dev/null || echo unavailable)"
+            echo "Build date (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo
+            df -hT "$ROM_ROOT" 2>&1 || true
+            free -h 2>&1 || true
+          } > "$RELEASE/build-info.txt"
+          ls -lah "$RELEASE" || true
+
+      - name: Upload recovery and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: OrangeFox-Nadeko-blossom-${{ github.run_number }}
+          path: |
+            /home/runner/rom/release/
+            ${{ runner.temp }}/orangefox-sync.log
+            ${{ runner.temp }}/orangefox-build.log
+            ${{ runner.temp }}/device-tree-commit.txt
+          if-no-files-found: warn
+          retention-days: 14
